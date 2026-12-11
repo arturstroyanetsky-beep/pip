@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Pip · FaceTime</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png?v=2">
+<meta name="apple-mobile-web-app-title" content="Pip">
+<meta name="mobile-web-app-capable" content="yes">
+<style>
+/* VOICE: the phone's own FaceTime screen, nothing that looks like a website
+   IDEA: iOS FaceTime call: glass control panel on top, remote video full bleed, self tile in the corner
+   PICTURE: your face full screen while it rings, then Pip, and you shrink into the corner
+   COLOUR and TYPE: black, frosted dark glass, white active buttons, iOS red; system font (SF on Apple)
+   LAYOUT: full bleed, safe areas respected, panel capped at 520px on wide screens */
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:#000;color:#fff;overflow:hidden;
+  font:16px/1.25 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif;
+  -webkit-user-select:none;user-select:none;overscroll-behavior:none;-webkit-font-smoothing:antialiased}
+.stage{position:fixed;inset:0}
+[hidden]{display:none!important}
+
+/* remote (Pip) */
+#remote{position:absolute;inset:0;opacity:0;transition:opacity .5s ease;background:#000}
+#remote.on{opacity:1}
+#ev{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#evbg{position:absolute;inset:-60px;width:calc(100% + 120px);height:calc(100% + 120px);filter:blur(30px) brightness(.65);display:none}
+#remote.wide #evbg{display:block}
+#remote.wide #ev{object-fit:contain}
+
+/* self tile */
+#self{position:absolute;overflow:hidden;background:#1c1c1e;z-index:3;left:0;top:0;width:100%;height:100%;border-radius:0;
+  transition:left .65s cubic-bezier(.2,.85,.25,1),top .65s cubic-bezier(.2,.85,.25,1),width .65s cubic-bezier(.2,.85,.25,1),height .65s cubic-bezier(.2,.85,.25,1),border-radius .65s;
+  touch-action:none}
+#self.pip{box-shadow:0 6px 24px rgba(0,0,0,.5);cursor:grab}
+#self.drag{transition:none}
+#cam{width:100%;height:100%;object-fit:cover;display:block}
+#cam.mirror{transform:scaleX(-1)}
+#camoff{position:absolute;inset:0;display:grid;place-items:center;background:#1c1c1e}
+#camoff svg{width:34%;max-width:64px;opacity:.75}
+#me{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);padding:3px 9px;border-radius:8px;font-size:13px;
+  background:rgba(0,0,0,.45);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);white-space:nowrap;opacity:0;transition:opacity .4s}
+#self.pip #me{opacity:1}
+
+/* FaceTime control panel */
+#panel{position:absolute;z-index:6;left:8px;right:8px;margin:0 auto;max-width:520px;
+  top:calc(env(safe-area-inset-top) + 8px);padding:14px 10px 10px;border-radius:30px;
+  background:rgba(48,48,52,.62);-webkit-backdrop-filter:blur(26px) saturate(1.7);backdrop-filter:blur(26px) saturate(1.7);
+  transition:opacity .35s, transform .35s}
+#panel.away{opacity:0;transform:translateY(-12px);pointer-events:none}
+.row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:start;justify-items:center}
+.k{display:flex;flex-direction:column;align-items:center;gap:6px;background:none;border:0;color:#fff;font:inherit;cursor:pointer;padding:0;min-width:0}
+.k i{width:54px;height:54px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.2);color:#fff;transition:background .15s,color .15s}
+.k i svg{width:25px;height:25px}
+.k b{font-weight:500;font-size:12.5px;white-space:nowrap;letter-spacing:-.01em}
+.k.on i{background:#fff;color:#111}
+.k.end i{background:#ff3b30}
+.k:active i{filter:brightness(.85)}
+.k:focus-visible i{outline:3px solid #0a84ff;outline-offset:2px}
+.av{width:54px;height:54px;border-radius:50%;background:url(avatar.png?v=2) center/cover no-repeat;background-color:#444}
+#st{margin-top:6px;padding-left:4px;font-size:12.5px;color:rgba(255,255,255,.72);white-space:nowrap}
+@media (max-width:360px){.k i,.av{width:48px;height:48px}.k b{font-size:11.5px}}
+
+/* start / ended */
+.screen{position:absolute;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:24px}
+.screen .bg{position:absolute;inset:-40px;background:url(poster.jpg) center/cover;filter:blur(34px) brightness(.42);z-index:-1}
+.screen .big{width:116px;height:116px;border-radius:50%;background:url(avatar.png?v=2) center/cover;box-shadow:0 10px 40px rgba(0,0,0,.5);margin-bottom:6px}
+.screen h1{font-size:30px;font-weight:600;letter-spacing:-.01em}
+.screen p{color:rgba(255,255,255,.75)}
+.acts{display:flex;gap:44px;margin-top:34px}
+.go{display:flex;flex-direction:column;align-items:center;gap:8px;background:none;border:0;color:#fff;font:inherit;font-size:14px;cursor:pointer}
+.go span{width:72px;height:72px;border-radius:50%;background:#34c759;display:grid;place-items:center}
+.go svg{width:32px;height:32px}
+#bigGo span{animation:pulse 1.8s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(52,199,89,.6)}70%{box-shadow:0 0 0 18px rgba(52,199,89,0)}100%{box-shadow:0 0 0 0 rgba(52,199,89,0)}}
+#err{font-size:14px;color:#ffd4cf;max-width:34ch;min-height:1.2em;margin-top:14px}
+#err button{margin-top:10px;background:rgba(255,255,255,.18);color:#fff;border:0;border-radius:14px;padding:10px 16px;font:inherit;cursor:pointer}
+/* parent setup page: the Fireside Santa site look (pine, champagne, gold, red; Manrope; string lights, snow) */
+#prep{position:absolute;inset:0;z-index:12;overflow-y:auto;-webkit-overflow-scrolling:touch;background:#FBF8F3;color:#2A2724;
+  font:500 16px/1.55 Manrope,-apple-system,system-ui,sans-serif;-webkit-user-select:text;user-select:text}
+.ptop{position:relative;overflow:hidden;background:#214636;color:#EFE3C8;padding:calc(env(safe-area-inset-top) + 64px) 20px 34px;text-align:center}
+.ptop .lights{position:absolute;left:0;top:env(safe-area-inset-top);width:100%;height:52px}
+.ptop .lights g{animation:tw 2.4s ease-in-out infinite}.ptop .lights .b1{animation-delay:.8s}.ptop .lights .b2{animation-delay:1.6s}
+@keyframes tw{0%,100%{opacity:1}50%{opacity:.45}}
+.ptop .snow{position:absolute;inset:0;pointer-events:none;opacity:.5;background-image:radial-gradient(3px 3px at 20px 30px,#fff 50%,transparent 51%),radial-gradient(2px 2px at 90px 120px,#fff 50%,transparent 51%),radial-gradient(3px 3px at 160px 60px,#fff 50%,transparent 51%),radial-gradient(2px 2px at 230px 170px,#fff 50%,transparent 51%),radial-gradient(2.5px 2.5px at 50px 200px,#fff 50%,transparent 51%),radial-gradient(2px 2px at 280px 90px,#fff 50%,transparent 51%);background-size:300px 240px;animation:snowf 14s linear infinite}
+@keyframes snowf{to{background-position:0 240px}}
+.logo{position:relative;display:inline-flex;align-items:center;gap:8px;font-weight:800;font-size:15px;letter-spacing:.01em;color:#EFE3C8}
+.spark{display:inline-block;width:16px;height:16px;background:#C9A04E;clip-path:polygon(50% 0,61% 39%,100% 50%,61% 61%,50% 100%,39% 61%,0 50%,39% 39%)}
+.ptop h1{position:relative;margin-top:14px;font-size:clamp(44px,13vw,64px);font-weight:800;line-height:1;letter-spacing:-.02em;color:#EFE3C8}
+.ptop p{position:relative;max-width:30ch;margin:12px auto 0;color:rgba(239,227,200,.82);font-size:16px}
+.ribbon{height:10px;background:repeating-linear-gradient(-45deg,#B5141B 0 10px,#FBF8F3 10px 20px)}
+.pw{max-width:520px;margin:0 auto;padding:22px 16px calc(env(safe-area-inset-bottom) + 36px)}
+.step{display:grid;grid-template-columns:36px minmax(0,1fr);gap:12px;padding:18px 16px;margin-top:12px;border-radius:20px;background:#fff;
+  box-shadow:0 1px 0 rgba(42,39,36,.06),0 6px 20px rgba(33,70,54,.06);border:1px solid #EFE3C8}
+.step .n{width:34px;height:34px;border-radius:50%;background:#214636;color:#EFE3C8;display:grid;place-items:center;font-weight:800;font-size:16px}
+.step.warn{border-color:#B5141B}.step.warn .n{background:#B5141B;color:#fff}
+.step h2{font-size:19px;font-weight:800;line-height:1.2;color:#214636;margin:5px 0 6px}
+.step p,.step li{font-size:16px;color:#2A2724}
+.step .q{margin-top:10px;padding:12px 14px;border-radius:14px;background:#EFE3C8;font-style:italic;color:#5A1014;border-left:4px solid #C9A04E}
+.step .note{margin-top:10px;color:#77706A;font-size:14.5px}
+.opt{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;background:#D6E9E1;color:#214636;font-size:12px;font-weight:700;vertical-align:3px}
+.shots{list-style:none;margin:12px 0 0;padding:0;counter-reset:h}
+.shots li{counter-increment:h;margin-top:14px}
+.shots li>span{display:flex;gap:8px;align-items:baseline;font-weight:600}
+.shots li>span::before{content:counter(h,lower-alpha);flex:none;width:22px;height:22px;border-radius:50%;background:#C9A04E;color:#fff;font-size:13px;font-weight:800;display:inline-grid;place-items:center;transform:translateY(-1px)}
+.shots img{display:block;margin:10px auto 0;width:min(100%,300px);height:auto;border-radius:18px;box-shadow:0 10px 26px rgba(0,0,0,.22);background:#222}
+.shots img.icon{width:76px;border-radius:18px}
+.shots li.icon-row{display:flex;flex-direction:column}
+.pb{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;margin-top:22px;padding:18px;border:0;border-radius:999px;background:#B5141B;color:#fff;
+  font:800 19px/1.2 Manrope,-apple-system,system-ui,sans-serif;cursor:pointer;box-shadow:0 10px 26px rgba(181,20,27,.32)}
+.pb .spark{background:#EFE3C8;width:14px;height:14px}
+.pb.sec{background:#214636;box-shadow:none;font-size:16px;padding:14px}
+.pb:focus-visible{outline:3px solid #C9A04E;outline-offset:3px}
+.pfoot{margin-top:26px;text-align:center;color:#77706A;font-size:14px;display:flex;gap:8px;align-items:center;justify-content:center}
+.pfoot .spark{width:12px;height:12px}
+@media (prefers-reduced-motion:reduce){.ptop .snow,.ptop .lights g{animation:none}}
+#tapgo{position:absolute;inset:0;z-index:7;display:grid;place-items:center;background:rgba(0,0,0,.25);border:0;color:#fff;font:inherit;cursor:pointer}
+#tapgo span{padding:14px 22px;border-radius:999px;font-size:17px;font-weight:600;background:rgba(40,40,44,.72);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
+#dbg{position:absolute;z-index:30;left:8px;right:8px;bottom:8px;max-height:45%;overflow:auto;padding:8px 10px;border-radius:12px;
+  background:rgba(0,0,0,.82);color:#9f9;font:11px/1.35 ui-monospace,Menlo,monospace;white-space:pre-wrap;-webkit-user-select:text;user-select:text}
+@media (prefers-reduced-motion:reduce){#self{transition:none}#bigGo span{animation:none}}
+</style>
+</head>
+<body>
+<div class="stage">
+  <div id="remote">
+    <canvas id="evbg" width="48" height="84"></canvas>
+    <video id="ev" playsinline webkit-playsinline preload="auto" poster="poster.jpg" src="elf-call.mp4"></video>
+  </div>
+
+  <div id="self">
+    <video id="cam" class="mirror" playsinline webkit-playsinline muted autoplay></video>
+    <div id="camoff" hidden><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M15 15v1a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h1M9 6h4a2 2 0 0 1 2 2v3l6-3.5v9"/></svg></div>
+    <div id="me" hidden></div>
+  </div>
+
+  <button id="tapgo" hidden><span>Tap to connect</span></button>
+  <pre id="dbg" hidden></pre>
+
+  <div id="panel" hidden>
+    <div class="row">
+      <div class="k" aria-hidden="true"><div class="av"></div><b>Pip</b></div>
+      <button class="k on" id="bCam" aria-label="Turn camera off" aria-pressed="true"><i>
+        <svg class="ic-on" viewBox="0 0 24 24" fill="currentColor"><path d="M3.5 6.5h10a2.5 2.5 0 0 1 2.5 2.5v6a2.5 2.5 0 0 1-2.5 2.5h-10A2.5 2.5 0 0 1 1 15V9a2.5 2.5 0 0 1 2.5-2.5zM17.5 10.2l4.1-2.6c.6-.4 1.4.1 1.4.8v7.2c0 .7-.8 1.2-1.4.8l-4.1-2.6z"/></svg>
+        <svg class="ic-off" hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l18 18"/><path d="M16 16H3.5A2.5 2.5 0 0 1 1 13.5V9a2.5 2.5 0 0 1 2.5-2.5M9 6.5h4.5A2.5 2.5 0 0 1 16 9v3M17.5 10.2l4.1-2.6c.6-.4 1.4.1 1.4.8v7.2"/></svg>
+      </i><b>Camera</b></button>
+      <button class="k" id="bMic" aria-label="Mute" aria-pressed="false"><i>
+        <svg class="ic-on" viewBox="0 0 24 24" fill="currentColor"><rect x="8.5" y="2" width="7" height="12.5" rx="3.5"/><path d="M5 11a7 7 0 0 0 14 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M12 18v3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <svg class="ic-off" hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l18 18"/><path d="M15.5 10V5.5a3.5 3.5 0 0 0-6.6-1.6M8.5 9v2a3.5 3.5 0 0 0 5.4 3M5 11a7 7 0 0 0 11 5.7M19 11a7 7 0 0 1-.6 2.8M12 18v3.5"/></svg>
+      </i><b>Mute</b></button>
+      <button class="k" id="bFlip" aria-label="Flip camera"><i>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5A8 8 0 0 1 18.5 6L20 7.5M20 3.5v4h-4M20 15.5A8 8 0 0 1 5.5 18L4 16.5M4 20.5v-4h4"/></svg>
+      </i><b>Flip</b></button>
+      <button class="k end" id="bEnd" aria-label="End call"><i>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </i><b>End</b></button>
+    </div>
+    <div id="st">FaceTime Video…</div>
+  </div>
+
+  <section id="prep" hidden>
+    <header class="ptop">
+      <svg class="lights" id="lights" viewBox="0 0 1500 52" preserveAspectRatio="xMidYMin slice" aria-hidden="true"></svg>
+      <div class="snow"></div>
+      <div class="logo"><span class="spark"></span>Fireside Santa</div>
+      <h1>Instruction</h1>
+      <p>For parents, before the call with Pip the elf. Get everything ready, then scroll down and go to the call.</p>
+    </header>
+    <div class="ribbon"></div>
+    <div class="pw">
+      <div class="step warn" id="sInApp" hidden><div class="n">!</div><div>
+        <h2>Open this link in Safari first</h2>
+        <p>You opened it inside another app. Tap <b>•••</b> or the compass, then <b>Open in Safari</b> (or <b>Open in Browser</b>). Otherwise the camera may not work.</p>
+        <button class="pb sec" id="copyLink">Copy link</button>
+      </div></div>
+
+      <div class="step"><div class="n">1</div><div>
+        <h2>Prepare your child</h2>
+        <p>Say something like:</p>
+        <div class="q">We’re going to call Pip the elf at the North Pole. It’s a secret, and he is very busy. Be polite, listen to him carefully, and don’t ask too many questions.</div>
+        <p class="note">Pip’s call is a short recorded message, so this keeps your child calm and listening instead of waiting for answers.</p>
+      </div></div>
+
+      <div class="step"><div class="n">2</div><div>
+        <h2>Turn the sound all the way up</h2>
+        <p>Press the volume button up to the max and switch <b>Silent mode off</b>. Pip talks softly because he is calling in secret, and a quiet phone ruins the magic.</p>
+      </div></div>
+
+      <div class="step" id="sHome"><div class="n">3</div><div>
+        <h2>No browser bars on iPhone <span class="opt">Optional</span></h2>
+        <p>For a perfect FaceTime look, add Pip to your Home Screen and start the call from the Pip icon.</p>
+        <ol class="shots">
+          <li><span>Tap the menu button next to the address bar, then Share.</span><img src="how-1.jpg?v=3" alt="Safari menu with Share highlighted" loading="lazy"></li>
+          <li><span>Tap Show More, then Add to Home Screen.</span><img src="how-2.jpg?v=3" alt="Share sheet with Add to Home Screen highlighted" loading="lazy"></li>
+          <li><span>Keep “Open as Web App” on and tap Add.</span><img src="how-3.jpg?v=3" alt="Add to Home Screen screen with the Add button highlighted" loading="lazy"></li>
+          <li class="icon-row"><span>Open Pip from your Home Screen and allow the camera. The call starts full screen.</span><img class="icon" src="how-4.jpg?v=2" alt="Pip icon on the Home Screen" loading="lazy"></li>
+        </ol>
+      </div></div>
+
+      <div class="step"><div class="n" id="s4n">4</div><div>
+        <h2 id="s4h">Go to the call</h2>
+        <p id="s4p">Tap <b>Go to the call</b> below, hand the phone to your child and let them tap the green FaceTime button. If the phone asks, allow the camera.</p>
+      </div></div>
+
+      <button class="pb" id="goCall"><span class="spark"></span>Go to the call<span class="spark"></span></button>
+      <div class="pfoot"><span class="spark"></span>Merry Christmas from the North Pole<span class="spark"></span></div>
+    </div>
+  </section>
+
+  <section class="screen" id="start">
+    <div class="bg"></div>
+    <div class="big"></div>
+    <h1>Pip the Elf</h1>
+    <p>North Pole</p>
+    <div class="acts">
+      <button class="go" id="bigGo"><span><svg viewBox="0 0 24 24" fill="#fff"><path d="M2.5 7h11a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 0 14.5v-5A2.5 2.5 0 0 1 2.5 7zM17.5 10.5l4.5-2.8c.5-.3 1 .1 1 .6v7.4c0 .5-.5.9-1 .6l-4.5-2.8z"/></svg></span>FaceTime</button>
+    </div>
+    <div id="err"></div>
+  </section>
+
+  <section class="screen" id="ended" hidden>
+    <div class="bg"></div>
+    <div class="big"></div>
+    <h1>Pip the Elf</h1>
+    <p id="dur">Call ended</p>
+  </section>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const q = new URLSearchParams(location.search);
+const RING_MS = +(q.get('ring') || 6500);
+const ev = $('ev'), cam = $('cam'), self = $('self');
+// hidden log for testing: open with ?debug, or tap Pip's avatar in the call panel 5 times
+const LOG = [];
+function log(m){ const t = (performance.now() / 1000).toFixed(1); LOG.push(t + ' ' + m); if (LOG.length > 80) LOG.shift(); if (!$('dbg').hidden) $('dbg').textContent = LOG.join('\n'); }
+function showDbg(){ $('dbg').hidden = false; $('dbg').textContent = LOG.join('\n'); }
+let stream = null, actx = null, ringTimer = null, t0 = 0, clock = null, state = 'idle', facing = 'user', camOn = true;
+
+if (q.has('debug')) showDbg();
+log('ua ' + navigator.userAgent.replace(/^Mozilla\/5.0 /, ''));
+log('standalone ' + (matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone === true));
+['loadstart','loadedmetadata','canplay','canplaythrough','play','playing','pause','waiting','stalled','suspend','ended','error','volumechange'].forEach(e =>
+  ev.addEventListener(e, () => log('video ' + e + ' rs=' + ev.readyState + ' ns=' + ev.networkState + ' t=' + ev.currentTime.toFixed(1) + ' muted=' + ev.muted + (e === 'error' && ev.error ? ' code=' + ev.error.code : ''))));
+if (q.get('name')) { $('me').textContent = q.get('name'); $('me').hidden = false; }
+if (q.get('v')) ev.src = q.get('v');
+ev.addEventListener('ended', () => hangup());
+
+// in-app browsers (Instagram, Facebook, TikTok, Telegram…) often block the camera
+const inApp = /Instagram|FBAN|FBAV|FB_IAB|Line\/|TikTok|musical_ly|Snapchat|Telegram|WhatsApp|MicroMessenger/i.test(navigator.userAgent);
+
+// ring tone (US ringback 440+480 Hz) and connect/hang-up blips, made in the browser
+function tone(freqs, len, vol, seq){
+  if (!actx) return;
+  const g = actx.createGain(); g.connect(actx.destination); const n = actx.currentTime;
+  const total = seq ? freqs.length * len : len;
+  g.gain.setValueAtTime(0, n); g.gain.linearRampToValueAtTime(vol, n + .02);
+  g.gain.setValueAtTime(vol, n + total - .04); g.gain.linearRampToValueAtTime(0, n + total);
+  freqs.forEach((f, i) => { const o = actx.createOscillator(); o.frequency.value = f; o.connect(g);
+    const s = seq ? n + i * len : n; o.start(s); o.stop(s + len); });
+}
+
+function getCam(){
+  return navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 1280 } }, audio: false });
+}
+
+// iPhone rules: sound and video may start only inside a tap, and a camera prompt in between cancels that.
+// So the camera is asked for before the tap (when the call screen opens), and the tap itself starts
+// the ring (an audio file, which plays even in Silent mode) and the elf video (muted, hidden) at once.
+// One file does the whole call: 7 s of ringing, then Pip. The tap starts it with sound, and nothing after the
+// tap ever has to start or unmute media, which is what iPhone (especially from the Home Screen) refuses.
+const PRE = 7;
+let camAsk = null;
+function prepCam(){
+  if (stream) return Promise.resolve(stream);
+  if (camAsk) return camAsk;
+  if (!navigator.mediaDevices?.getUserMedia) return Promise.reject(new Error('This browser can’t use the camera.'));
+  camAsk = getCam().then(s => { stream = s; cam.srcObject = s; cam.play().catch(() => {}); log('camera ok'); return s; })
+    .catch(e => { camAsk = null; log('camera FAIL ' + e.name + ': ' + e.message); throw e; });
+  return camAsk;
+}
+function start(withCam){
+  $('err').textContent = '';
+  ev.muted = false; ev.volume = 1; ev.currentTime = 0;
+  ev.play().then(() => log('call file playing')).catch(e => { log('play FAIL ' + e.name + ': ' + e.message); showTapToConnect(); });
+  if (!withCam) { setCam(false); return ringing(); }
+  prepCam().then(ringing).catch(e => {
+    ev.pause();
+    fail(e && e.name === 'NotAllowedError' ? 'Camera was blocked. Allow the camera for this site and try again.' : 'Couldn’t start the camera.');
+  });
+}
+function ringing(){
+  $('start').hidden = true; $('panel').hidden = false;
+  if (state === 'idle') state = 'ringing';
+}
+ev.addEventListener('timeupdate', () => { if (state === 'ringing' && ev.currentTime >= PRE) connect(); });
+function fail(msg){
+  const el = $('err');
+  el.textContent = msg + (inApp ? ' Open this link in Safari or Chrome.' : '');
+  const b = document.createElement('button'); b.textContent = 'Call without camera';
+  b.onclick = () => start(false); el.appendChild(document.createElement('br')); el.appendChild(b);
+}
+// full screen hides the browser bars where the browser allows it (Android, desktop). iPhone Safari does not:
+// there the page runs full screen only when opened from the home screen icon.
+function goFull(){
+  const el = document.documentElement, rq = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (rq && !document.fullscreenElement && !document.webkitFullscreenElement) {
+    try { const p = rq.call(el, { navigationUI: 'hide' }); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+  }
+  try { screen.orientation?.lock?.('portrait').catch(() => {}); } catch (e) {}
+}
+$('bigGo').addEventListener('click', () => { goFull(); start(true); });
+const standalone = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone === true;
+const iOS = /iPhone|iPod|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+// In a browser the parent sees the setup page first; the call itself starts from the Home Screen icon (iPhone)
+// or full screen after "I'm ready" (Android, computer). ?call skips the setup page.
+if (!standalone && !q.has('call')) {
+  $('prep').hidden = false; $('start').hidden = true;
+  if (inApp) $('sInApp').hidden = false;
+  if (!iOS) { $('sHome').hidden = true; $('s4n').textContent = '3'; }
+}
+(function lights(){
+  const C = ['#FFD35C', '#E8453C', '#5AB0E8', '#7DDC8A']; let d = 'M0 12', g = '';
+  for (let i = 0; i < 25; i++) {
+    const x = 30 + i * 60, y = [26, 35, 44, 35][i % 4];
+    d += ` Q${x} ${y + 6} ${x + 30} ${y - 9}`;
+    g += `<g class="b${i % 3}"><rect x="${x - 4}" y="${y - 15}" width="8" height="7" rx="2" fill="#2A3B30"/><ellipse cx="${x}" cy="${y}" rx="7" ry="10" fill="${C[i % 4]}"/></g>`;
+  }
+  $('lights').innerHTML = `<path d="${d}" fill="none" stroke="#12251C" stroke-width="3"/>` + g;
+})();
+function openCall(){ $('prep').hidden = true; $('start').hidden = false; prepCam().catch(() => {}); }
+$('goCall').addEventListener('click', () => { goFull(); openCall(); });
+$('copyLink').addEventListener('click', async e => {
+  try { await navigator.clipboard.writeText(location.href); e.target.textContent = 'Link copied. Paste it into Safari'; }
+  catch (_) { e.target.textContent = location.href; }
+});
+
+function pipRect(){
+  const W = innerWidth, H = innerHeight, portrait = H >= W;
+  const vw = cam.videoWidth || 3, vh = cam.videoHeight || 4;
+  const w = portrait ? Math.min(Math.max(W * .3, 104), 180) : Math.min(Math.max(W * .17, 150), 260);
+  const h = portrait ? w * Math.max(vh / vw, 1.33) : w * Math.min(vh / vw, .75);
+  return { w, h, W, H, m: 12 };
+}
+let corner = 'br';
+function placePip(){
+  const r = pipRect(), top = $('panel').getBoundingClientRect().bottom + 10;
+  const x = corner[1] === 'r' ? r.W - r.w - r.m : r.m;
+  const y = corner[0] === 'b' ? r.H - r.h - 24 : top;
+  Object.assign(self.style, { left: x + 'px', top: y + 'px', width: r.w + 'px', height: r.h + 'px', borderRadius: '18px' });
+}
+
+function connect(){
+  if (state !== 'ringing') return;
+  state = 'live'; log('connected');
+  $('remote').classList.add('on');
+  self.style.left = '0px'; self.style.top = '0px'; self.style.width = innerWidth + 'px'; self.style.height = innerHeight + 'px';
+  self.getBoundingClientRect();
+  requestAnimationFrame(() => { self.classList.add('pip'); placePip(); });
+  t0 = Date.now(); tick(); clock = setInterval(tick, 1000);
+}
+// if a browser still refused sound, one tap anywhere turns it on
+// the phone may still have stopped it: then one tap brings Pip in
+function checkLive(){ if (state === 'live' && (ev.paused || ev.currentTime < .3)) { log('stalled t=' + ev.currentTime.toFixed(2)); showTapToConnect(); } }
+ev.addEventListener('pause', () => { if ((state === 'live' || state === 'ringing') && !ev.ended) { log('paused by phone'); showTapToConnect(); } });
+function showTapForSound(){
+  $('tapgo').querySelector('span').textContent = 'Tap for sound'; $('tapgo').hidden = false;
+}
+function showTapToConnect(){
+  $('tapgo').querySelector('span').textContent = 'Tap to connect'; $('tapgo').hidden = false;
+}
+$('tapgo').addEventListener('click', () => {
+  $('tapgo').hidden = true; ev.muted = false;
+  ev.play().then(() => log('tap play ok')).catch(e => { log('tap play FAIL ' + e.name + ': ' + e.message); $('tapgo').hidden = false; });
+});
+let avTaps = 0, avTimer = 0;
+document.querySelector('#panel .av').parentElement.addEventListener('click', () => { avTaps++; clearTimeout(avTimer); avTimer = setTimeout(() => avTaps = 0, 1500); if (avTaps >= 5) showDbg(); });
+const fmt = ms => { const s = Math.floor(ms / 1000); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
+function tick(){ if (state === 'live' && !ev.muted) $('st').textContent = 'FaceTime Video · ' + fmt(Date.now() - t0); }
+
+function hangup(){
+  if (state === 'ended') return;
+  const was = state; state = 'ended';
+  clearInterval(clock); ev.pause();
+  tone([480, 420, 360], .12, .09, true);
+  stream?.getTracks().forEach(t => t.stop());
+  $('panel').hidden = true; self.hidden = true; $('remote').classList.remove('on');
+  $('dur').textContent = was === 'live' ? 'Call ended · ' + fmt(Date.now() - t0) : 'Call cancelled';
+  $('ended').hidden = false;
+}
+$('bEnd').addEventListener('click', hangup);
+
+function flipIcons(btn, on){ btn.querySelector('.ic-on').toggleAttribute('hidden', !on); btn.querySelector('.ic-off').toggleAttribute('hidden', on); }
+function setCam(on){
+  camOn = on;
+  stream?.getVideoTracks().forEach(t => t.enabled = on);
+  $('camoff').hidden = on && !!stream;
+  const b = $('bCam'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', on ? 'Turn camera off' : 'Turn camera on');
+  flipIcons(b, on);
+}
+$('bCam').addEventListener('click', async () => {
+  if (!stream && !camOn) {               // started without a camera: try to get one now
+    try { stream = await getCam(); cam.srcObject = stream; cam.play().catch(() => {}); } catch (e) { return; }
+  }
+  setCam(!camOn);
+});
+// the mic is never recorded or sent anywhere: this is the mute switch a child expects to see on FaceTime
+$('bMic').addEventListener('click', () => {
+  const b = $('bMic'), muted = !b.classList.contains('on');
+  b.classList.toggle('on', muted); b.setAttribute('aria-pressed', muted); b.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
+  flipIcons(b, !muted);
+});
+$('bFlip').addEventListener('click', async () => {
+  if (!stream) return;
+  facing = facing === 'user' ? 'environment' : 'user';
+  try {
+    stream.getTracks().forEach(t => t.stop());
+    const s = await getCam();
+    stream = s; cam.srcObject = s; cam.play().catch(() => {});
+    cam.classList.toggle('mirror', facing === 'user');
+    setCam(camOn);
+  } catch (e) { facing = facing === 'user' ? 'environment' : 'user'; try { stream = await getCam(); cam.srcObject = stream; } catch (_) {} }
+});
+
+// tall elf video on a wide screen: show it whole, blurred copy on the sides
+const bg = $('evbg'), bx = bg.getContext('2d');
+function fit(){ const wide = ev.videoWidth && innerWidth / innerHeight > ev.videoWidth / ev.videoHeight * 1.25; $('remote').classList.toggle('wide', !!wide); }
+(function paint(){ if (!ev.paused && !ev.ended && $('remote').classList.contains('wide')) { try { bx.drawImage(ev, 0, 0, bg.width, bg.height); } catch (e) {} } requestAnimationFrame(paint); })();
+ev.addEventListener('loadedmetadata', fit);
+if (!$('start').hidden) prepCam().catch(() => {});   // opened from the Home Screen icon or with ?call
+
+// drag the tile; it snaps to the nearest corner like FaceTime. A tap on Pip hides/shows the panel.
+let drag = null;
+self.addEventListener('pointerdown', e => {
+  if (!self.classList.contains('pip')) return;
+  self.setPointerCapture(e.pointerId); self.classList.add('drag');
+  drag = { dx: e.clientX - self.offsetLeft, dy: e.clientY - self.offsetTop };
+});
+self.addEventListener('pointermove', e => { if (drag) { self.style.left = (e.clientX - drag.dx) + 'px'; self.style.top = (e.clientY - drag.dy) + 'px'; } });
+self.addEventListener('pointerup', () => {
+  if (!drag) return; drag = null; self.classList.remove('drag');
+  const cx = self.offsetLeft + self.offsetWidth / 2, cy = self.offsetTop + self.offsetHeight / 2;
+  corner = (cy > innerHeight / 2 ? 'b' : 't') + (cx > innerWidth / 2 ? 'r' : 'l');
+  placePip();
+});
+$('remote').addEventListener('click', () => { if (state === 'live') { $('panel').classList.toggle('away'); setTimeout(() => self.classList.contains('pip') && placePip(), 360); } });
+addEventListener('resize', () => { fit(); if (self.classList.contains('pip')) { self.classList.add('drag'); placePip(); requestAnimationFrame(() => self.classList.remove('drag')); } });
+}
+</script>
+</body>
+</html>
