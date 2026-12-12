@@ -25,6 +25,11 @@ html,body{height:100%;background:#000;color:#fff;overflow:hidden;
   -webkit-user-select:none;user-select:none;overscroll-behavior:none;-webkit-font-smoothing:antialiased}
 .stage{position:fixed;inset:0}
 [hidden]{display:none!important}
+/* iPhone Home Screen app (iOS 26, WebKit bug 301108): the page comes out shorter than the screen by the status bar
+   height, leaving a black strip at the bottom. 100lvh is the one height that covers the whole screen there. */
+html.sa{height:auto;min-height:calc(100% + env(safe-area-inset-top));min-height:max(100lvh, calc(100% + env(safe-area-inset-top)))}
+html.sa body{height:auto;min-height:inherit}
+html.sa .stage{bottom:auto;height:calc(100% + env(safe-area-inset-top));height:max(100lvh, calc(100% + env(safe-area-inset-top)))}
 
 /* remote (Pip) */
 #remote{position:absolute;inset:0;opacity:0;transition:opacity .5s ease;background:#000}
@@ -134,7 +139,8 @@ html,body{height:100%;background:#000;color:#fff;overflow:hidden;
 .rec input:focus-visible+.sw{outline:3px solid #C9A04E;outline-offset:2px}
 .step .rec{margin-top:14px;padding:12px 14px;border-radius:14px;background:#EFE3C8;font-weight:700;color:#214636}
 .recnote{font-size:14px;color:#77706A;margin-top:6px}
-#start .rec{margin-top:26px;padding:8px 14px 8px 10px;border-radius:999px;background:rgba(255,255,255,.12);font-size:14px;color:rgba(255,255,255,.85)}
+#start .recbox{position:absolute;left:16px;bottom:calc(env(safe-area-inset-bottom) + 18px);display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;max-width:70%}
+#start .rec{padding:8px 14px 8px 10px;border-radius:999px;background:rgba(255,255,255,.12);font-size:14px;color:rgba(255,255,255,.85)}
 #start .rec .sw{width:42px;height:26px}#start .rec .sw::after{width:22px;height:22px}#start .rec input:checked+.sw::after{transform:translateX(16px)}
 #start .recnote{color:#ffd4cf}
 #more{position:absolute;z-index:11;top:calc(env(safe-area-inset-top) + 14px);right:16px;width:40px;height:40px;border-radius:50%;border:0;padding:0;
@@ -252,8 +258,10 @@ html,body{height:100%;background:#000;color:#fff;overflow:hidden;
     <div class="acts">
       <button class="go" id="bigGo"><span><svg viewBox="0 0 24 24" fill="#fff"><path d="M2.5 7h11a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 0 14.5v-5A2.5 2.5 0 0 1 2.5 7zM17.5 10.5l4.5-2.8c.5-.3 1 .1 1 .6v7.4c0 .5-.5.9-1 .6l-4.5-2.8z"/></svg></span>FaceTime</button>
     </div>
-    <label class="rec"><input type="checkbox" class="recSw"><span class="sw"></span>Record their reaction</label>
-    <p class="recnote" data-rnote hidden></p>
+    <div class="recbox">
+      <p class="recnote" data-rnote hidden></p>
+      <label class="rec"><input type="checkbox" class="recSw"><span class="sw"></span>Record</label>
+    </div>
     <div id="err"></div>
   </section>
 
@@ -497,14 +505,8 @@ function goFull(){
 $('bigGo').addEventListener('click', () => { goFull(); start(true); });
 const standalone0 = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone === true;
 const stage = $('stage');
-function fullHeight(){
-  if (!standalone0) return;
-  const portrait = innerHeight >= innerWidth;
-  const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
-  stage.style.bottom = 'auto';
-  stage.style.height = (full > innerHeight ? full : innerHeight) + 'px';
-}
-fullHeight(); addEventListener('resize', fullHeight); addEventListener('orientationchange', () => setTimeout(fullHeight, 300));
+if (standalone0) document.documentElement.classList.add('sa');
+setTimeout(() => log('size inner=' + innerWidth + 'x' + innerHeight + ' screen=' + screen.width + 'x' + screen.height + ' stage=' + $('stage').clientHeight + ' sa=' + standalone0), 500);
 const SW = () => stage.clientWidth, SH = () => stage.clientHeight;
 const standalone = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone === true;
 const iOS = /iPhone|iPod|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
