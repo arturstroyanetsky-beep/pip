@@ -27,9 +27,10 @@ html,body{height:100%;background:#000;color:#fff;overflow:hidden;
 [hidden]{display:none!important}
 /* iPhone Home Screen app (iOS 26, WebKit bug 301108): the page comes out shorter than the screen by the status bar
    height, leaving a black strip at the bottom. 100lvh is the one height that covers the whole screen there. */
-html.sa{height:auto;min-height:calc(100% + env(safe-area-inset-top));min-height:max(100lvh, calc(100% + env(safe-area-inset-top)))}
+html.sa{height:auto;min-height:calc(100% + env(safe-area-inset-top));min-height:100lvh}
 html.sa body{height:auto;min-height:inherit}
-html.sa .stage{bottom:auto;height:calc(100% + env(safe-area-inset-top));height:max(100lvh, calc(100% + env(safe-area-inset-top)))}
+html.sa .stage{bottom:auto;height:calc(100% + env(safe-area-inset-top));height:100lvh}
+#sab{position:absolute;visibility:hidden;pointer-events:none;height:env(safe-area-inset-bottom);width:1px}
 
 /* remote (Pip) */
 #remote{position:absolute;inset:0;opacity:0;transition:opacity .5s ease;background:#000}
@@ -159,6 +160,7 @@ html.sa .stage{bottom:auto;height:calc(100% + env(safe-area-inset-top));height:m
 </head>
 <body>
 <div class="stage" id="stage">
+  <div id="sab"></div>
   <div id="remote">
     <canvas id="evbg" width="48" height="84"></canvas>
     <video id="ev" playsinline webkit-playsinline preload="auto" poster="poster.jpg" src="elf-call.mp4"></video>
@@ -544,7 +546,7 @@ let corner = 'br';
 function placePip(){
   const r = pipRect(), top = $('panel').getBoundingClientRect().bottom + 10;
   const x = corner[1] === 'r' ? r.W - r.w - r.m : r.m;
-  const y = corner[0] === 'b' ? r.H - r.h - 24 : top;
+  const y = corner[0] === 'b' ? r.H - r.h - 16 - Math.max($('sab').offsetHeight, 8) : top;
   Object.assign(self.style, { left: x + 'px', top: y + 'px', width: r.w + 'px', height: r.h + 'px', borderRadius: '18px' });
 }
 
