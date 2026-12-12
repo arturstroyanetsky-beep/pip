@@ -137,17 +137,22 @@ html,body{height:100%;background:#000;color:#fff;overflow:hidden;
 #start .rec{margin-top:26px;padding:8px 14px 8px 10px;border-radius:999px;background:rgba(255,255,255,.12);font-size:14px;color:rgba(255,255,255,.85)}
 #start .rec .sw{width:42px;height:26px}#start .rec .sw::after{width:22px;height:22px}#start .rec input:checked+.sw::after{transform:translateX(16px)}
 #start .recnote{color:#ffd4cf}
-#saveRec{margin-top:26px;width:260px;justify-content:center;display:flex;align-items:center;gap:10px;padding:14px 22px;border:0;border-radius:999px;background:#34c759;color:#fff;font:inherit;font-size:17px;font-weight:600;cursor:pointer}
-#saveRec svg,#saveCall svg{width:22px;height:22px}
-#saveCall{width:260px;justify-content:center;display:flex;align-items:center;gap:10px;padding:14px 22px;border:0;border-radius:999px;background:rgba(255,255,255,.18);color:#fff;font:inherit;font-size:17px;font-weight:600;cursor:pointer}
-#saveCall[hidden],#saveRec[hidden]{display:none}
-#saveNote{font-size:13px;color:rgba(255,255,255,.6)}
+#more{position:absolute;z-index:11;top:calc(env(safe-area-inset-top) + 14px);right:16px;width:40px;height:40px;border-radius:50%;border:0;padding:0;
+  display:grid;place-items:center;background:rgba(255,255,255,.18);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);cursor:pointer}
+#more svg{width:22px;height:22px}
+#sheet{position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;padding:8px 8px calc(env(safe-area-inset-bottom) + 8px);background:rgba(0,0,0,.4);animation:fadein .2s}
+#sheet .shc{border-radius:14px;overflow:hidden;background:rgba(44,44,46,.92);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
+#sheet p{padding:13px 16px;text-align:center;font-size:13px;color:rgba(235,235,245,.6);border-bottom:.5px solid rgba(84,84,88,.6)}
+#sheet button{display:block;width:100%;padding:17px;border:0;background:none;color:#0a84ff;font:inherit;font-size:20px;cursor:pointer}
+#sheet .shc button+button{border-top:.5px solid rgba(84,84,88,.6)}
+#shCancel{border-radius:14px!important;background:rgba(44,44,46,.96)!important;font-weight:600!important}
+@keyframes fadein{from{opacity:0}}
 #recDot{position:absolute;z-index:6;top:8px;left:8px;width:10px;height:10px;border-radius:50%;background:#ff3b30;box-shadow:0 0 0 3px rgba(0,0,0,.25)}
 @media (prefers-reduced-motion:reduce){#self{transition:none}#bigGo span{animation:none}}
 </style>
 </head>
 <body>
-<div class="stage">
+<div class="stage" id="stage">
   <div id="remote">
     <canvas id="evbg" width="48" height="84"></canvas>
     <video id="ev" playsinline webkit-playsinline preload="auto" poster="poster.jpg" src="elf-call.mp4"></video>
@@ -228,6 +233,10 @@ html,body{height:100%;background:#000;color:#fff;overflow:hidden;
         <p id="s4p">Tap <b>Go to the call</b> below, hand the phone to your child and let them tap the green FaceTime button. If the phone asks, allow the camera.</p>
         <label class="rec"><input type="checkbox" class="recSw"><span class="sw"></span>Record their reaction <span class="opt">Optional</span></label>
         <p class="recnote" data-rnote>Saves two videos: your child’s face, and the whole call as it looked on screen. It saves only to this phone; nobody else sees it. The phone will ask for the microphone too.</p>
+        <ol class="shots">
+          <li><span>When the call ends, tap the three dots in the top right corner.</span><img src="how-5.jpg?v=1" alt="Call ended screen with the three dots button highlighted" loading="lazy"></li>
+          <li><span>Choose a video, then tap Save Video.</span><img src="how-6.jpg?v=1" alt="Menu with Save reaction video and Save the whole call" loading="lazy"></li>
+        </ol>
       </div></div>
 
       <button class="pb" id="goCall"><span class="spark"></span>Go to the call<span class="spark"></span></button>
@@ -253,10 +262,16 @@ html,body{height:100%;background:#000;color:#fff;overflow:hidden;
     <div class="big"></div>
     <h1>Pip the Elf</h1>
     <p id="dur">Call ended</p>
-    <button id="saveRec" hidden><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Save reaction video</button>
-    <button id="saveCall" class="sv2" hidden><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Save the whole call</button>
-    <p id="saveNote" hidden>Saves only to this phone</p>
+    <button id="more" hidden aria-label="More"><svg viewBox="0 0 24 24" fill="#fff"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
   </section>
+  <div id="sheet" hidden>
+    <div class="shc">
+      <p>Videos save only to this phone</p>
+      <button id="saveRec">Save reaction video</button>
+      <button id="saveCall">Save the whole call</button>
+    </div>
+    <button id="shCancel">Cancel</button>
+  </div>
 </div>
 
 <script>
@@ -440,9 +455,9 @@ function stopRec(){
 }
 function recDone(){
   mic?.getTracks().forEach(t => t.stop());
-  if (blobs.reaction?.size) $('saveRec').hidden = false;
-  if (blobs.call?.size) $('saveCall').hidden = false;
-  if (blobs.reaction?.size || blobs.call?.size) $('saveNote').hidden = false;
+  $('saveRec').hidden = !blobs.reaction?.size;
+  $('saveCall').hidden = !blobs.call?.size;
+  if (blobs.reaction?.size || blobs.call?.size) $('more').hidden = false;
 }
 async function saveVideo(key, name){
   const b = blobs[key]; if (!b) return;
@@ -453,8 +468,11 @@ async function saveVideo(key, name){
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name;
   document.body.appendChild(a); a.click(); a.remove();
 }
-$('saveRec').addEventListener('click', () => saveVideo('reaction', 'pip-call-reaction'));
-$('saveCall').addEventListener('click', () => saveVideo('call', 'pip-call-whole'));
+$('saveRec').addEventListener('click', () => { $('sheet').hidden = true; saveVideo('reaction', 'pip-call-reaction'); });
+$('saveCall').addEventListener('click', () => { $('sheet').hidden = true; saveVideo('call', 'pip-call-whole'); });
+$('more').addEventListener('click', () => { $('sheet').hidden = false; });
+$('shCancel').addEventListener('click', () => { $('sheet').hidden = true; });
+$('sheet').addEventListener('click', e => { if (e.target === $('sheet')) $('sheet').hidden = true; });
 function ringing(){
   $('start').hidden = true; $('panel').hidden = false;
   startRec();
@@ -477,6 +495,17 @@ function goFull(){
   try { screen.orientation?.lock?.('portrait').catch(() => {}); } catch (e) {}
 }
 $('bigGo').addEventListener('click', () => { goFull(); start(true); });
+const standalone0 = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone === true;
+const stage = $('stage');
+function fullHeight(){
+  if (!standalone0) return;
+  const portrait = innerHeight >= innerWidth;
+  const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+  stage.style.bottom = 'auto';
+  stage.style.height = (full > innerHeight ? full : innerHeight) + 'px';
+}
+fullHeight(); addEventListener('resize', fullHeight); addEventListener('orientationchange', () => setTimeout(fullHeight, 300));
+const SW = () => stage.clientWidth, SH = () => stage.clientHeight;
 const standalone = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone === true;
 const iOS = /iPhone|iPod|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 // In a browser the parent sees the setup page first; the call itself starts from the Home Screen icon (iPhone)
@@ -503,7 +532,7 @@ $('copyLink').addEventListener('click', async e => {
 });
 
 function pipRect(){
-  const W = innerWidth, H = innerHeight, portrait = H >= W;
+  const W = SW(), H = SH(), portrait = H >= W;
   const vw = cam.videoWidth || 3, vh = cam.videoHeight || 4;
   const w = portrait ? Math.min(Math.max(W * .3, 104), 180) : Math.min(Math.max(W * .17, 150), 260);
   const h = portrait ? w * Math.max(vh / vw, 1.33) : w * Math.min(vh / vw, .75);
@@ -521,7 +550,7 @@ function connect(){
   if (state !== 'ringing') return;
   state = 'live'; log('connected');
   $('remote').classList.add('on');
-  self.style.left = '0px'; self.style.top = '0px'; self.style.width = innerWidth + 'px'; self.style.height = innerHeight + 'px';
+  self.style.left = '0px'; self.style.top = '0px'; self.style.width = SW() + 'px'; self.style.height = SH() + 'px';
   self.getBoundingClientRect();
   requestAnimationFrame(() => { self.classList.add('pip'); placePip(); });
   t0 = Date.now(); tick(); clock = setInterval(tick, 1000);
@@ -592,7 +621,7 @@ $('bFlip').addEventListener('click', async () => {
 
 // tall elf video on a wide screen: show it whole, blurred copy on the sides
 const bg = $('evbg'), bx = bg.getContext('2d');
-function fit(){ const wide = ev.videoWidth && innerWidth / innerHeight > ev.videoWidth / ev.videoHeight * 1.25; $('remote').classList.toggle('wide', !!wide); }
+function fit(){ const wide = ev.videoWidth && SW() / SH() > ev.videoWidth / ev.videoHeight * 1.25; $('remote').classList.toggle('wide', !!wide); }
 (function paint(){ if (!ev.paused && !ev.ended && $('remote').classList.contains('wide')) { try { bx.drawImage(ev, 0, 0, bg.width, bg.height); } catch (e) {} } requestAnimationFrame(paint); })();
 ev.addEventListener('loadedmetadata', fit);
 if (!$('start').hidden) prepCam().catch(() => {});   // opened from the Home Screen icon or with ?call
@@ -608,7 +637,7 @@ self.addEventListener('pointermove', e => { if (drag) { self.style.left = (e.cli
 self.addEventListener('pointerup', () => {
   if (!drag) return; drag = null; self.classList.remove('drag');
   const cx = self.offsetLeft + self.offsetWidth / 2, cy = self.offsetTop + self.offsetHeight / 2;
-  corner = (cy > innerHeight / 2 ? 'b' : 't') + (cx > innerWidth / 2 ? 'r' : 'l');
+  corner = (cy > SH() / 2 ? 'b' : 't') + (cx > SW() / 2 ? 'r' : 'l');
   placePip();
 });
 $('remote').addEventListener('click', () => { if (state === 'live') { $('panel').classList.toggle('away'); setTimeout(() => self.classList.contains('pip') && placePip(), 360); } });
