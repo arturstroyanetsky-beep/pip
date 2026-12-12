@@ -137,8 +137,10 @@ html,body{height:100%;background:#000;color:#fff;overflow:hidden;
 #start .rec{margin-top:26px;padding:8px 14px 8px 10px;border-radius:999px;background:rgba(255,255,255,.12);font-size:14px;color:rgba(255,255,255,.85)}
 #start .rec .sw{width:42px;height:26px}#start .rec .sw::after{width:22px;height:22px}#start .rec input:checked+.sw::after{transform:translateX(16px)}
 #start .recnote{color:#ffd4cf}
-#saveRec{margin-top:26px;display:flex;align-items:center;gap:10px;padding:14px 22px;border:0;border-radius:999px;background:#34c759;color:#fff;font:inherit;font-size:17px;font-weight:600;cursor:pointer}
-#saveRec svg{width:22px;height:22px}
+#saveRec{margin-top:26px;width:260px;justify-content:center;display:flex;align-items:center;gap:10px;padding:14px 22px;border:0;border-radius:999px;background:#34c759;color:#fff;font:inherit;font-size:17px;font-weight:600;cursor:pointer}
+#saveRec svg,#saveCall svg{width:22px;height:22px}
+#saveCall{width:260px;justify-content:center;display:flex;align-items:center;gap:10px;padding:14px 22px;border:0;border-radius:999px;background:rgba(255,255,255,.18);color:#fff;font:inherit;font-size:17px;font-weight:600;cursor:pointer}
+#saveCall[hidden],#saveRec[hidden]{display:none}
 #saveNote{font-size:13px;color:rgba(255,255,255,.6)}
 #recDot{position:absolute;z-index:6;top:8px;left:8px;width:10px;height:10px;border-radius:50%;background:#ff3b30;box-shadow:0 0 0 3px rgba(0,0,0,.25)}
 @media (prefers-reduced-motion:reduce){#self{transition:none}#bigGo span{animation:none}}
@@ -225,7 +227,7 @@ html,body{height:100%;background:#000;color:#fff;overflow:hidden;
         <h2 id="s4h">Go to the call</h2>
         <p id="s4p">Tap <b>Go to the call</b> below, hand the phone to your child and let them tap the green FaceTime button. If the phone asks, allow the camera.</p>
         <label class="rec"><input type="checkbox" class="recSw"><span class="sw"></span>Record their reaction <span class="opt">Optional</span></label>
-        <p class="recnote" data-rnote>Keeps a video of your child’s face during the call. It saves only to this phone; nobody else sees it. The phone will ask for the microphone too.</p>
+        <p class="recnote" data-rnote>Saves two videos: your child’s face, and the whole call as it looked on screen. It saves only to this phone; nobody else sees it. The phone will ask for the microphone too.</p>
       </div></div>
 
       <button class="pb" id="goCall"><span class="spark"></span>Go to the call<span class="spark"></span></button>
@@ -252,6 +254,7 @@ html,body{height:100%;background:#000;color:#fff;overflow:hidden;
     <h1>Pip the Elf</h1>
     <p id="dur">Call ended</p>
     <button id="saveRec" hidden><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Save reaction video</button>
+    <button id="saveCall" class="sv2" hidden><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Save the whole call</button>
     <p id="saveNote" hidden>Saves only to this phone</p>
   </section>
 </div>
@@ -313,6 +316,7 @@ function prepCam(){
 }
 function start(withCam){
   $('err').textContent = '';
+  if (recOn) { ensureCtx(); loadPipAudio(); }
   ev.muted = false; ev.volume = 1; ev.currentTime = 0;
   ev.play().then(() => log('call file playing')).catch(e => { log('play FAIL ' + e.name + ': ' + e.message); showTapToConnect(); });
   if (!withCam) { setCam(false); return ringing(); }
@@ -323,7 +327,7 @@ function start(withCam){
 }
 // ---- "Record their reaction": the child's camera (as they see it) plus the microphone, recorded on the phone only.
 // The camera is drawn into a canvas so flipping the camera mid-call doesn't break the recording.
-let recOn = false, mic = null, rec = null, recChunks = [], recBlob = null, recType = '';
+let recOn = false, mic = null, recs = [], blobs = {}, pipBuf = null, pipSrc = null, pipLoad = null;
 try { recOn = localStorage.getItem('pipRec') === '1'; } catch (e) {}
 const recSws = document.querySelectorAll('.recSw');
 function showRecNote(msg){ document.querySelectorAll('[data-rnote]').forEach(n => { if (msg) { n.textContent = msg; n.hidden = false; } else if (!n.closest('.step')) n.hidden = true; }); }
@@ -333,64 +337,124 @@ function setRec(on){
 }
 setRec(recOn);
 if (!window.MediaRecorder) document.querySelectorAll('.rec, [data-rnote]').forEach(n => n.hidden = true);
+function ensureCtx(){ try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) {} return actx; }
 recSws.forEach(c => c.addEventListener('change', () => {
   setRec(c.checked);
-  if (c.checked && !mic && navigator.mediaDevices?.getUserMedia) {
+  if (!c.checked) return;
+  ensureCtx(); loadPipAudio();
+  if (!mic && navigator.mediaDevices?.getUserMedia) {
     navigator.mediaDevices.getUserMedia({ audio: true }).then(m => { mic = m; log('mic ok'); })
-      .catch(e => { log('mic FAIL ' + e.name); showRecNote('Microphone not allowed: the video will be recorded without sound.'); });
+      .catch(e => { log('mic FAIL ' + e.name); showRecNote('Microphone not allowed: your child’s voice won’t be in the videos.'); });
   }
 }));
+// Pip's sound for the recordings comes straight from the video file (clean, no room echo). It only goes into the
+// recordings, never to the speaker: the speaker keeps playing the video itself as before.
+function loadPipAudio(){
+  if (pipLoad) return pipLoad;
+  if (!ensureCtx()) return Promise.resolve(null);
+  pipLoad = fetch(ev.currentSrc || ev.src).then(r => r.arrayBuffer())
+    .then(b => new Promise((res, rej) => actx.decodeAudioData(b, res, rej)))
+    .then(b => { pipBuf = b; log('pip audio ok ' + b.duration.toFixed(1) + 's'); return b; })
+    .catch(e => { log('pip audio FAIL ' + (e && e.message)); return null; });
+  return pipLoad;
+}
+if (recOn && window.MediaRecorder) addEventListener('load', () => setTimeout(() => { if (actx) loadPipAudio(); }, 0));
 function pickType(){
   for (const t of ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'])
     if (MediaRecorder.isTypeSupported?.(t)) return t;
   return '';
 }
+// draw a video into a box, cropped to fill it; the child's own camera is mirrored, as they see it
+function cover(x, src, bx, by, bw, bh, mirror){
+  const vw = src.videoWidth, vh = src.videoHeight; if (!vw) return;
+  const k = Math.max(bw / vw, bh / vh), dw = vw * k, dh = vh * k;
+  x.save(); x.beginPath(); x.rect(bx, by, bw, bh); x.clip();
+  if (mirror) { x.translate(bx * 2 + bw, 0); x.scale(-1, 1); }
+  x.drawImage(src, bx + (bw - dw) / 2, by + (bh - dh) / 2, dw, dh);
+  x.restore();
+}
+function drawCam(x, bx, by, bw, bh){
+  if (camOn && cam.videoWidth) cover(x, cam, bx, by, bw, bh, facing === 'user');
+  else { x.fillStyle = '#1c1c1e'; x.fillRect(bx, by, bw, bh); }
+}
 function startRec(){
-  if (!recOn || !window.MediaRecorder || rec) return;
+  if (!recOn || !window.MediaRecorder || recs.length) return;
   try {
-    const c = document.createElement('canvas'), x = c.getContext('2d');
-    c.width = 720; c.height = 960;
+    // sound: child (microphone) + Pip (from the file), mixed
+    let audio = null;
+    if (ensureCtx() && actx.createMediaStreamDestination) {
+      const dest = actx.createMediaStreamDestination();
+      if (mic) actx.createMediaStreamSource(mic).connect(dest);
+      loadPipAudio().then(buf => {
+        if (!buf || pipSrc || state === 'ended') return;
+        pipSrc = actx.createBufferSource(); pipSrc.buffer = buf; pipSrc.connect(dest);
+        pipSrc.start(0, Math.min(ev.currentTime, buf.duration - .05));
+        log('pip audio in recording from ' + ev.currentTime.toFixed(1));
+      });
+      audio = dest.stream.getAudioTracks()[0];
+    } else if (mic) audio = mic.getAudioTracks()[0];
+
+    // 1) reaction: only the child's camera
+    const cA = document.createElement('canvas'), xA = cA.getContext('2d'); cA.width = 720; cA.height = 960;
+    // 2) whole call, as on screen: camera while ringing, then Pip full screen with the child in the corner
+    const cB = document.createElement('canvas'), xB = cB.getContext('2d'); cB.width = 720; cB.height = 1280;
     function draw(){
-      if (!rec || rec.state === 'inactive') return;
-      const vw = cam.videoWidth, vh = cam.videoHeight;
-      if (vw) {
-        const W = vh > vw ? 720 : 960, H = vh > vw ? 960 : 720;
-        if (c.width !== W) { c.width = W; c.height = H; }
-        const k = Math.max(W / vw, H / vh), dw = vw * k, dh = vh * k;
-        x.save();
-        if (facing === 'user') { x.translate(W, 0); x.scale(-1, 1); }   // mirrored, as the child sees themselves
-        if (camOn) x.drawImage(cam, (W - dw) / 2, (H - dh) / 2, dw, dh); else { x.fillStyle = '#000'; x.fillRect(0, 0, W, H); }
-        x.restore();
-      }
+      if (!recs.length || recs.every(r => r.state === 'inactive')) return;
+      drawCam(xA, 0, 0, cA.width, cA.height);
+      const W = cB.width, H = cB.height;
+      xB.fillStyle = '#000'; xB.fillRect(0, 0, W, H);
+      if (state === 'live' && ev.videoWidth) {
+        cover(xB, ev, 0, 0, W, H, false);
+        const w = Math.round(W * .3), h = Math.round(w * 4 / 3), px = W - w - 28, py = H - h - 44;
+        xB.save(); xB.beginPath();
+        if (xB.roundRect) xB.roundRect(px, py, w, h, 26); else xB.rect(px, py, w, h);
+        xB.clip(); drawCam(xB, px, py, w, h); xB.restore();
+      } else drawCam(xB, 0, 0, W, H);
       requestAnimationFrame(draw);
     }
-    const out = c.captureStream(30);
-    mic?.getAudioTracks().forEach(t => out.addTrack(t));
-    recType = pickType();
-    rec = new MediaRecorder(out, recType ? { mimeType: recType, videoBitsPerSecond: 2500000 } : undefined);
-    recChunks = [];
-    rec.ondataavailable = e => { if (e.data && e.data.size) recChunks.push(e.data); };
-    rec.onstop = () => {
-      recBlob = new Blob(recChunks, { type: rec.mimeType || recType || 'video/mp4' });
-      log('rec saved ' + Math.round(recBlob.size / 1024) + ' KB ' + recBlob.type);
-      mic?.getTracks().forEach(t => t.stop());
-      if (recBlob.size) { $('saveRec').hidden = false; $('saveNote').hidden = false; }
+    const type = pickType();
+    const mk = (canvas, key, track) => {
+      const out = canvas.captureStream(30);
+      if (track) out.addTrack(track);
+      const r = new MediaRecorder(out, type ? { mimeType: type, videoBitsPerSecond: 2500000 } : undefined);
+      const chunks = [];
+      r.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+      r.onstop = () => {
+        blobs[key] = new Blob(chunks, { type: r.mimeType || type || 'video/mp4' });
+        log('rec ' + key + ' ' + Math.round(blobs[key].size / 1024) + ' KB');
+        if (recs.every(x => x.state === 'inactive')) recDone();
+      };
+      r.start(1000); recs.push(r);
     };
-    rec.start(1000); draw();
+    mk(cA, 'reaction', audio);
+    mk(cB, 'call', audio && audio.clone());
+    draw();
     $('recDot').hidden = false;
-    log('rec start ' + (rec.mimeType || recType));
-  } catch (e) { log('rec FAIL ' + e.message); rec = null; }
+    log('rec start ' + (type || 'default') + (audio ? ' with sound' : ' no sound'));
+  } catch (e) { log('rec FAIL ' + e.message); }
 }
-$('saveRec').addEventListener('click', async () => {
-  if (!recBlob) return;
-  const ext = /webm/.test(recBlob.type) ? 'webm' : 'mp4';
-  const file = new File([recBlob], 'call-with-pip.' + ext, { type: recBlob.type });
+function stopRec(){
+  recs.forEach(r => { if (r.state !== 'inactive') r.stop(); });
+  try { pipSrc?.stop(); } catch (e) {}
+  $('recDot').hidden = true;
+}
+function recDone(){
+  mic?.getTracks().forEach(t => t.stop());
+  if (blobs.reaction?.size) $('saveRec').hidden = false;
+  if (blobs.call?.size) $('saveCall').hidden = false;
+  if (blobs.reaction?.size || blobs.call?.size) $('saveNote').hidden = false;
+}
+async function saveVideo(key, name){
+  const b = blobs[key]; if (!b) return;
+  const file = new File([b], name + (/webm/.test(b.type) ? '.webm' : '.mp4'), { type: b.type });
   if (navigator.canShare?.({ files: [file] })) {
     try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name;
   document.body.appendChild(a); a.click(); a.remove();
-});
+}
+$('saveRec').addEventListener('click', () => saveVideo('reaction', 'pip-call-reaction'));
+$('saveCall').addEventListener('click', () => saveVideo('call', 'pip-call-whole'));
 function ringing(){
   $('start').hidden = true; $('panel').hidden = false;
   startRec();
@@ -486,8 +550,7 @@ function hangup(){
   const was = state; state = 'ended';
   clearInterval(clock); ev.pause();
   tone([480, 420, 360], .12, .09, true);
-  if (rec && rec.state !== 'inactive') rec.stop();
-  $('recDot').hidden = true;
+  stopRec();
   stream?.getTracks().forEach(t => t.stop());
   $('panel').hidden = true; self.hidden = true; $('remote').classList.remove('on');
   $('dur').textContent = was === 'live' ? 'Call ended · ' + fmt(Date.now() - t0) : 'Call cancelled';
